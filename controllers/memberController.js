@@ -738,10 +738,24 @@ exports.getMemberBankDetails = async (req, res) => {
     const panNumber = decryptBankValue(
       bank.panNumberEncrypted
     );
+    const kycStatus = bank.kycStatus || "not_submitted";
+    const kycMessages = {
+      not_submitted: "Please submit your KYC details.",
+      pending: "Your KYC is under review by our team.",
+      approved: "Your KYC has been approved.",
+      rejected: "Your KYC was rejected. Please update your details and submit again."
+    };
 
     return res.status(200).json({
       success: true,
       message: "Bank details fetched successfully",
+      kycReview: {
+        status: kycStatus,
+        message: kycMessages[kycStatus] || kycMessages.not_submitted,
+        isApproved: kycStatus === "approved",
+        canResubmit: ["not_submitted", "rejected"].includes(kycStatus),
+        rejectionReason: kycStatus === "rejected" ? (bank.kycRejectionReason || "") : ""
+      },
       bankDetails: {
         kycContactNumber: bank.kycContactNumber || "",
         accountType: bank.accountType || "savings",
@@ -877,7 +891,14 @@ exports.saveMemberBankDetails = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Bank details saved successfully"
+      message: "KYC submitted for admin review",
+      kycReview: {
+        status: "pending",
+        message: "Your KYC is under review by our team.",
+        isApproved: false,
+        canResubmit: false,
+        rejectionReason: ""
+      }
     });
 
   } catch (error) {
