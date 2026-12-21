@@ -752,6 +752,8 @@ exports.getMemberBankDetails = async (req, res) => {
         panNumber: panNumber,
         upiId: bank.upiId || "",
         passbookPhoto: bank.passbookPhoto || "",
+        kycStatus: bank.kycStatus || "not_submitted",
+        kycRejectionReason: bank.kycRejectionReason || "",
         updatedAt: bank.updatedAt || null
       }
     });
@@ -864,6 +866,10 @@ exports.saveMemberBankDetails = async (req, res) => {
       passbookPhoto: req.file
         ? `/uploads/${req.file.filename}`
         : passbookPhoto || member.bankDetails?.passbookPhoto || "",
+      kycStatus: "pending",
+      kycRejectionReason: "",
+      kycReviewedAt: null,
+      kycReviewedBy: null,
       updatedAt: new Date()
     };
 
@@ -900,6 +906,9 @@ exports.getAdminAllMemberBankDetails = async (req, res) => {
         "bankDetails.ifscCode " +
         "bankDetails.upiId " +
         "bankDetails.passbookPhoto " +
+        "bankDetails.kycStatus " +
+        "bankDetails.kycRejectionReason " +
+        "bankDetails.kycReviewedAt " +
         "bankDetails.updatedAt " +
         "+bankDetails.accountNumberEncrypted " +
         "+bankDetails.panNumberEncrypted"
@@ -908,8 +917,11 @@ exports.getAdminAllMemberBankDetails = async (req, res) => {
 
     const bankDetails = members.map((member) => {
       const bank = member.bankDetails || {};
+      const submitted = Boolean(bank.accountNumberEncrypted && bank.panNumberEncrypted);
+      const kycStatus = submitted ? (bank.kycStatus || "pending") : "not_submitted";
 
       return {
+        _id: member._id,
         memberId: member.memberId || "",
         name: member.name || "",
         email: member.email || "",
@@ -933,15 +945,26 @@ exports.getAdminAllMemberBankDetails = async (req, res) => {
 
           upiId: bank.upiId || "",
           passbookPhoto: bank.passbookPhoto || "",
+          kycStatus,
+          kycRejectionReason: bank.kycRejectionReason || "",
+          kycReviewedAt: bank.kycReviewedAt || null,
           updatedAt: bank.updatedAt || null
         }
       };
-    });
+    }).filter((member) => member.bankDetails.kycStatus !== "not_submitted");
+
+    const dashboard = {
+      totalKyc: bankDetails.length,
+      approvedKyc: bankDetails.filter((member) => member.bankDetails.kycStatus === "approved").length,
+      pendingKyc: bankDetails.filter((member) => member.bankDetails.kycStatus === "pending").length,
+      rejectedKyc: bankDetails.filter((member) => member.bankDetails.kycStatus === "rejected").length
+    };
 
     return res.status(200).json({
       success: true,
       message: "All members bank details fetched successfully",
-      total: bankDetails.length,
+      total: dashboard.totalKyc,
+      dashboard,
       members: bankDetails
     });
 
@@ -953,5 +976,49 @@ exports.getAdminAllMemberBankDetails = async (req, res) => {
       message: "Unable to fetch all members bank details",
       error: error.message
     });
+  }
+};
+
+// ADMIN APPROVE / REJECT MEMBER KYC
+exports.reviewMemberKyc = async (req, res) => {
+  try {
+    const { status, reason = "" } = req.body;
+    if (!["approved", "rejected"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "KYC status must be approved or rejected"
+      });
+    }
+
+    const member = await Member.findById(req.params.memberId)
+      .select("memberId name email bankDetails.kycStatus bankDetails.kycRejectionReason bankDetails.kycReviewedAt bankDetails.kycReviewedBy bankDetails.updatedAt +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted");
+
+    if (!member) {
+      return res.status(404).json({ success: false, message: "Member not found" });
+    }
+    if (!member.bankDetails?.accountNumberEncrypted || !member.bankDetails?.panNumberEncrypted) {
+      return res.status(404).json({ success: false, message: "Member has not submitted KYC" });
+    }
+
+    member.bankDetails.kycStatus = status;
+    member.bankDetails.kycRejectionReason = status === "rejected" && typeof reason === "string" ? reason.trim() : "";
+    member.bankDetails.kycReviewedAt = new Date();
+    member.bankDetails.kycReviewedBy = req.user._id;
+    await member.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `KYC ${status} successfully`,
+      data: {
+        memberId: member.memberId,
+        name: member.name,
+        email: member.email,
+        kycStatus: member.bankDetails.kycStatus,
+        kycRejectionReason: member.bankDetails.kycRejectionReason,
+        kycReviewedAt: member.bankDetails.kycReviewedAt
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };

@@ -116,6 +116,28 @@ const memberSchema = new mongoose.Schema(
         default: "",
       },
 
+      kycStatus: {
+        type: String,
+        enum: ["not_submitted", "pending", "approved", "rejected"],
+        default: "not_submitted",
+      },
+
+      kycRejectionReason: {
+        type: String,
+        default: "",
+      },
+
+      kycReviewedAt: {
+        type: Date,
+        default: null,
+      },
+
+      kycReviewedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "user",
+        default: null,
+      },
+
       updatedAt: {
         type: Date,
         default: null,

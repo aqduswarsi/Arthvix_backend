@@ -10,6 +10,7 @@ const {
 
 const {
   getAdminAllMemberBankDetails,
+  reviewMemberKyc,
 } = require("../controllers/memberController");
 
 const auth = require("../middleware/auth");
@@ -38,6 +39,13 @@ router.get(
   auth,
   auth.requireRole("admin"),
   getAdminAllMemberBankDetails
+);
+
+router.put(
+  "/members/:memberId/kyc/review",
+  auth,
+  auth.requireRole("admin"),
+  reviewMemberKyc
 );
 
 module.exports = router;
