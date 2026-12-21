@@ -26,9 +26,22 @@ const courseSchema = new mongoose.Schema(
     },
 
    packageLevel: {
-  type: Number,
-  default: 0
-   }
+      type: Number,
+      default: 0
+    },
+
+    coursePrice: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+
+    discount: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 0
+    }
   },
   { timestamps: true }
 );

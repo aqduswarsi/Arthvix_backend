@@ -28,7 +28,7 @@ const getPackageAmount = (value) => {
 // ADD COURSE
 exports.addCourse = async (req, res) => {
   try {
-    const { category, courseName, status, packageLevel } = req.body;
+    const { category, courseName, status, packageLevel, coursePrice, discount } = req.body;
 
     if (!category || !courseName || !courseName.trim()) {
       if (req.file) removeFile(`/uploads/${req.file.filename}`);
@@ -39,14 +39,15 @@ exports.addCourse = async (req, res) => {
       });
     }
 
-    const amount = getPackageAmount(packageLevel);
+    const amount = getPackageAmount(coursePrice !== undefined ? coursePrice : packageLevel);
+    const discountPercent = getPackageAmount(discount);
 
-    if (amount === null) {
+    if (amount === null || discountPercent === null || discountPercent > 100) {
       if (req.file) removeFile(`/uploads/${req.file.filename}`);
 
       return res.status(400).json({
         success: false,
-        message: "Valid package amount is required"
+        message: "Course price must be non-negative and discount must be between 0 and 100"
       });
     }
 
@@ -66,7 +67,9 @@ exports.addCourse = async (req, res) => {
       courseName: courseName.trim(),
       banner: req.file ? `/uploads/${req.file.filename}` : "",
       status: status || "active",
-      packageLevel: amount
+      packageLevel: amount,
+      coursePrice: amount,
+      discount: discountPercent
     });
 
     return res.status(201).json({
@@ -135,7 +138,7 @@ exports.getCourseById = async (req, res) => {
 // UPDATE COURSE
 exports.updateCourse = async (req, res) => {
   try {
-    const { category, courseName, status, packageLevel } = req.body;
+    const { category, courseName, status, packageLevel, coursePrice, discount } = req.body;
 
     const course = await Course.findById(req.params.id);
 
@@ -184,19 +187,35 @@ exports.updateCourse = async (req, res) => {
     }
 
     // PACKAGE AMOUNT UPDATE
-    if (packageLevel !== undefined) {
-      const amount = getPackageAmount(packageLevel);
+    if (packageLevel !== undefined || coursePrice !== undefined) {
+      const amount = getPackageAmount(coursePrice !== undefined ? coursePrice : packageLevel);
 
       if (amount === null) {
         if (req.file) removeFile(`/uploads/${req.file.filename}`);
 
         return res.status(400).json({
           success: false,
-          message: "Valid package amount is required"
+          message: "Valid course price is required"
         });
       }
 
       course.packageLevel = amount;
+      course.coursePrice = amount;
+    }
+
+    if (discount !== undefined) {
+      const discountPercent = getPackageAmount(discount);
+
+      if (discountPercent === null || discountPercent > 100) {
+        if (req.file) removeFile(`/uploads/${req.file.filename}`);
+
+        return res.status(400).json({
+          success: false,
+          message: "Discount must be between 0 and 100"
+        });
+      }
+
+      course.discount = discountPercent;
     }
 
     // IMAGE UPDATE
