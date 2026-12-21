@@ -29,6 +29,15 @@ router.put(
   c.updateCourse
 );
 
+// Support partial edits from clients that use PATCH.
+router.patch(
+  "/:id",
+  auth,
+  auth.requireRole("admin"),
+  upload("banner"),
+  c.updateCourse
+);
+
 // Admin only: Delete Course
 router.delete(
   "/:id",
