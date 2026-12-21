@@ -25,15 +25,15 @@ const courseSchema = new mongoose.Schema(
       default: "active"
     },
 
-   packageLevel: {
-      type: Number,
-      default: 0
-    },
-
     coursePrice: {
       type: Number,
       min: 0,
       default: 0
+    },
+
+    entryPackages: {
+      type: [String],
+      default: ["Full Course", "One Day Workshop"]
     },
 
     discount: {

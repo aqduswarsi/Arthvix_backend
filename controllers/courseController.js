@@ -25,10 +25,28 @@ const getPackageAmount = (value) => {
   return amount;
 };
 
+const getEntryPackages = (value) => {
+  if (value === undefined) return undefined;
+
+  let packages = value;
+  if (typeof packages === "string") {
+    try {
+      packages = JSON.parse(packages);
+    } catch {
+      packages = [packages];
+    }
+  }
+
+  if (!Array.isArray(packages)) packages = [packages];
+  if (packages.some((name) => typeof name !== "string")) return null;
+
+  return [...new Set(packages.map((name) => name.trim()).filter(Boolean))];
+};
+
 // ADD COURSE
 exports.addCourse = async (req, res) => {
   try {
-    const { category, courseName, status, packageLevel, coursePrice, discount } = req.body;
+    const { category, courseName, status, coursePrice, discount, entryPackages } = req.body;
 
     if (!category || !courseName || !courseName.trim()) {
       if (req.file) removeFile(`/uploads/${req.file.filename}`);
@@ -39,15 +57,16 @@ exports.addCourse = async (req, res) => {
       });
     }
 
-    const amount = getPackageAmount(coursePrice !== undefined ? coursePrice : packageLevel);
+    const amount = getPackageAmount(coursePrice);
     const discountPercent = getPackageAmount(discount);
+    const packageNames = getEntryPackages(entryPackages);
 
-    if (amount === null || discountPercent === null || discountPercent > 100) {
+    if (amount === null || discountPercent === null || discountPercent > 100 || packageNames === null) {
       if (req.file) removeFile(`/uploads/${req.file.filename}`);
 
       return res.status(400).json({
         success: false,
-        message: "Course price must be non-negative and discount must be between 0 and 100"
+        message: "Enter a valid course price, discount, and package names"
       });
     }
 
@@ -67,9 +86,9 @@ exports.addCourse = async (req, res) => {
       courseName: courseName.trim(),
       banner: req.file ? `/uploads/${req.file.filename}` : "",
       status: status || "active",
-      packageLevel: amount,
       coursePrice: amount,
-      discount: discountPercent
+      discount: discountPercent,
+      ...(packageNames !== undefined && { entryPackages: packageNames })
     });
 
     return res.status(201).json({
@@ -138,7 +157,7 @@ exports.getCourseById = async (req, res) => {
 // UPDATE COURSE
 exports.updateCourse = async (req, res) => {
   try {
-    const { category, courseName, status, packageLevel, coursePrice, discount } = req.body;
+    const { category, courseName, status, coursePrice, discount, entryPackages } = req.body;
 
     const course = await Course.findById(req.params.id);
 
@@ -187,8 +206,8 @@ exports.updateCourse = async (req, res) => {
     }
 
     // PACKAGE AMOUNT UPDATE
-    if (packageLevel !== undefined || coursePrice !== undefined) {
-      const amount = getPackageAmount(coursePrice !== undefined ? coursePrice : packageLevel);
+    if (coursePrice !== undefined) {
+      const amount = getPackageAmount(coursePrice);
 
       if (amount === null) {
         if (req.file) removeFile(`/uploads/${req.file.filename}`);
@@ -199,8 +218,22 @@ exports.updateCourse = async (req, res) => {
         });
       }
 
-      course.packageLevel = amount;
       course.coursePrice = amount;
+    }
+
+    if (entryPackages !== undefined) {
+      const packageNames = getEntryPackages(entryPackages);
+
+      if (packageNames === null) {
+        if (req.file) removeFile(`/uploads/${req.file.filename}`);
+
+        return res.status(400).json({
+          success: false,
+          message: "Entry packages must be a list of names"
+        });
+      }
+
+      course.entryPackages = packageNames;
     }
 
     if (discount !== undefined) {
