@@ -7,7 +7,13 @@ const path = require('path');
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({
+  verify: (req, res, buffer) => {
+    if (req.originalUrl.startsWith("/api/payments/razorpay/webhook")) {
+      req.rawBody = Buffer.from(buffer);
+    }
+  }
+}));
 
 
 
@@ -27,6 +33,7 @@ app.use("/api/courses", require("./routes/courseRoutes"));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use("/api/lectures", require("./routes/lectureRoutes"));
 app.use("/api/payments", require("./routes/paymentRoutes"));
+app.use("/api/genealogy", require("./routes/genealogyRoutes"));
 app.use('/api/sliders', require('./routes/sliderRoutes'));
 
 const PORT = process.env.PORT || 5000;

@@ -1,6 +1,8 @@
 const crypto = require("crypto");
 const Course = require("../models/course");
 const CoursePurchase = require("../models/coursePurchase");
+const CourseRefund = require("../models/courseRefund");
+const commissionService = require("../services/commissionService");
 
 const getRazorpayConfig = () => ({
   keyId: process.env.RAZORPAY_KEY_ID,
@@ -28,7 +30,7 @@ const razorpayRequest = async (method, endpoint, body) => {
 };
 
 const hasPaidCourse = async (buyerId, buyerRole, courseId) => Boolean(
-  await CoursePurchase.exists({ buyerId, buyerRole, course: courseId, status: "paid" })
+  await CoursePurchase.exists({ buyerId, buyerRole, course: courseId, status: { $in: ["paid", "partially_refunded"] } })
 );
 
 exports.createCourseOrder = async (req, res) => {
@@ -132,10 +134,6 @@ exports.verifyCoursePayment = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid Razorpay payment signature" });
     }
 
-    if (purchase.status === "paid") {
-      return res.status(200).json({ success: true, message: "Course is already unlocked", courseId: purchase.course });
-    }
-
     const payment = await razorpayRequest("GET", `/payments/${encodeURIComponent(paymentId)}`);
     if (
       payment.order_id !== purchase.razorpayOrderId ||
@@ -148,21 +146,116 @@ exports.verifyCoursePayment = async (req, res) => {
       return res.status(409).json({ success: false, message: "Payment is not captured yet", paymentStatus: payment.status });
     }
 
-    purchase.razorpayPaymentId = paymentId;
-    purchase.status = "paid";
-    purchase.paidAt = new Date();
-    await purchase.save();
+    const result = await commissionService.confirmPaidPurchase(purchase._id, payment);
 
     return res.status(200).json({
       success: true,
       message: "Payment verified and course unlocked",
-      courseId: purchase.course,
+      courseId: result.purchase.course,
       paymentId,
-      orderId
+      orderId,
+      commissionsGenerated: result.commission.credited
     });
   } catch (error) {
     console.error("Verify course payment error:", error.message);
     return res.status(error.status || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.initiateCourseRefund = async (req, res) => {
+  try {
+    const { purchaseId, amountInPaise } = req.body;
+    if (!purchaseId) {
+      return res.status(400).json({ success: false, message: "purchaseId is required" });
+    }
+    const purchase = await CoursePurchase.findById(purchaseId);
+    if (!purchase || !["paid", "partially_refunded"].includes(purchase.status)) {
+      return res.status(404).json({ success: false, message: "Paid course purchase not found" });
+    }
+    if (!purchase.razorpayPaymentId) {
+      return res.status(400).json({ success: false, message: "Purchase has no confirmed Razorpay payment" });
+    }
+
+    const pendingRefunds = await CourseRefund.aggregate([
+      { $match: { coursePurchaseId: purchase._id, status: "pending" } },
+      { $group: { _id: null, total: { $sum: "$amount" } } }
+    ]);
+    const remaining = Number(purchase.amount) - Number(purchase.refundedAmount || 0) - (pendingRefunds[0]?.total || 0);
+    const refundAmount = amountInPaise === undefined ? remaining : Number(amountInPaise);
+    if (!Number.isSafeInteger(refundAmount) || refundAmount < 1 || refundAmount > remaining) {
+      return res.status(400).json({ success: false, message: "Refund amount must be a positive paise amount within the remaining paid amount" });
+    }
+
+    const receipt = `refund_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+    const refund = await razorpayRequest(
+      "POST",
+      `/payments/${encodeURIComponent(purchase.razorpayPaymentId)}/refund`,
+      { amount: refundAmount, receipt, notes: { coursePurchaseId: String(purchase._id) } }
+    );
+    await CourseRefund.updateOne(
+      { razorpayRefundId: refund.id },
+      { $setOnInsert: {
+        coursePurchaseId: purchase._id,
+        razorpayRefundId: refund.id,
+        razorpayPaymentId: purchase.razorpayPaymentId,
+        amount: refund.amount || refundAmount,
+        currency: refund.currency || purchase.currency,
+        status: "pending",
+        processedAt: null
+      } },
+      { upsert: true }
+    );
+    if (refund.status === "processed") await commissionService.processRefund(refund);
+
+    return res.status(201).json({
+      success: true,
+      message: "Refund requested; commission reversals will be applied after Razorpay confirms it",
+      refundId: refund.id,
+      amountInPaise: refund.amount || refundAmount,
+      status: refund.status || "pending"
+    });
+  } catch (error) {
+    console.error("Course refund error:", error.message);
+    return res.status(error.status || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.handleRazorpayWebhook = async (req, res) => {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) return res.status(503).json({ success: false, message: "Razorpay webhook secret is not configured" });
+    if (!Buffer.isBuffer(req.rawBody)) {
+      return res.status(400).json({ success: false, message: "Raw webhook request body is required" });
+    }
+
+    const signature = req.get("x-razorpay-signature") || "";
+    const expected = crypto.createHmac("sha256", webhookSecret).update(req.rawBody).digest();
+    const received = Buffer.from(signature, "hex");
+    if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+      return res.status(400).json({ success: false, message: "Invalid Razorpay webhook signature" });
+    }
+
+    const event = req.body?.event;
+    const payment = req.body?.payload?.payment?.entity;
+    const refund = req.body?.payload?.refund?.entity;
+
+    if (event === "payment.captured" && payment?.order_id) {
+      const purchase = await CoursePurchase.findOne({ razorpayOrderId: payment.order_id });
+      if (purchase && payment.amount === purchase.amount && payment.currency === purchase.currency) {
+        await commissionService.confirmPaidPurchase(purchase._id, payment);
+      }
+    } else if (event === "payment.failed" && payment?.order_id) {
+      await commissionService.markPaymentFailed(payment.order_id, payment.id);
+    } else if (event === "refund.processed" && refund?.id) {
+      await commissionService.processRefund(refund);
+    } else if (event === "refund.failed" && refund?.id) {
+      await commissionService.failRefund(refund);
+    }
+
+    return res.status(200).json({ success: true, received: true });
+  } catch (error) {
+    console.error("Razorpay webhook error:", error.message);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

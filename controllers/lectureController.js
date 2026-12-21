@@ -9,7 +9,7 @@ const addAccessFlags = async (lectures, user) => {
   const buyerId = ["member", "user"].includes(user?.role) ? user._id : null;
   const courseIds = [...new Set(lectures.map((lecture) => String(lecture.course?._id || lecture.course)))];
   const paidCourseIds = buyerId
-    ? new Set((await CoursePurchase.find({ buyerId, buyerRole: user.role, course: { $in: courseIds }, status: "paid" }).distinct("course")).map(String))
+    ? new Set((await CoursePurchase.find({ buyerId, buyerRole: user.role, course: { $in: courseIds }, status: { $in: ["paid", "partially_refunded"] } }).distinct("course")).map(String))
     : new Set();
   const firstLectureByCourse = new Set();
 
@@ -170,7 +170,7 @@ exports.getLectureById = async (req, res) => {
     const isFreePreview = String(firstLectureId) === String(lecture._id);
     const isAdmin = req.user?.role === "admin";
     const hasPurchase = ["member", "user"].includes(req.user?.role)
-      ? Boolean(await CoursePurchase.exists({ buyerId: req.user._id, buyerRole: req.user.role, course: lecture.course._id, status: "paid" }))
+      ? Boolean(await CoursePurchase.exists({ buyerId: req.user._id, buyerRole: req.user.role, course: lecture.course._id, status: { $in: ["paid", "partially_refunded"] } }))
       : false;
     const isLocked = !isAdmin && !isFreePreview && !hasPurchase;
 

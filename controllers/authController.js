@@ -13,14 +13,16 @@ const resolveRegistrationReferrer = async (requestedCode) => {
     return { referrer: admin, referredByModel: 'user', referralCode: adminCode, isDefault: true };
   }
 
-  const userReferrer = await User.findOne({ referralCode: code });
+  const userReferrer = await User.findOne({ $or: [{ referral_id: code }, { referralCode: code }] });
   if (userReferrer) {
-    return { referrer: userReferrer, referredByModel: 'user', referralCode: userReferrer.referralCode, isDefault: false };
+    const referralId = userReferrer.referral_id || userReferrer.referralCode;
+    return { referrer: userReferrer, referredByModel: 'user', referralCode: referralId, isDefault: false };
   }
 
-  const memberReferrer = await Member.findOne({ referralCode: code });
+  const memberReferrer = await Member.findOne({ $or: [{ referral_id: code }, { referralCode: code }] });
   if (memberReferrer) {
-    return { referrer: memberReferrer, referredByModel: 'Member', referralCode: memberReferrer.referralCode, isDefault: false };
+    const referralId = memberReferrer.referral_id || memberReferrer.referralCode;
+    return { referrer: memberReferrer, referredByModel: 'Member', referralCode: referralId, isDefault: false };
   }
 
   throw new Error('Referral code is invalid.');
@@ -85,6 +87,8 @@ exports.register = async (req, res) => {
       state: normalizedState,
       password,
       referralCode: ownReferralCode,
+      referral_id: ownReferralCode,
+      added_by: resolved.referralCode,
       referredBy: resolved.referrer._id,
       referredByModel: resolved.referredByModel
     });

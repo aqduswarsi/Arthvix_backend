@@ -21,6 +21,8 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ["user", "admin"], default: "user" },
     referralCode: { type: String, unique: true, sparse: true },
+    referral_id: { type: String, unique: true, sparse: true, index: true },
+    added_by: { type: String, default: "", index: true },
     referredBy: {
       type: mongoose.Schema.Types.ObjectId,
       refPath: "referredByModel",

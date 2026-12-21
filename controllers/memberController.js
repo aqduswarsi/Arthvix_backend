@@ -167,11 +167,14 @@ exports.addMember = async (req, res) => {
     let sponsorId = req.user._id;
     let sponsorModel = "user";
     let sponsorName = req.user.name;
+    let sponsorReferralId = adminCode;
 
     if (code && code !== adminCode) {
-      const sponsor = await Member.findOne({
-        referralCode: code,
-      });
+      const [sponsorMember, sponsorUser] = await Promise.all([
+        Member.findOne({ $or: [{ referral_id: code }, { referralCode: code }] }),
+        User.findOne({ $or: [{ referral_id: code }, { referralCode: code }] })
+      ]);
+      const sponsor = sponsorMember || sponsorUser;
 
       if (!sponsor) {
         return res.status(400).json({
@@ -180,13 +183,17 @@ exports.addMember = async (req, res) => {
       }
 
       sponsorId = sponsor._id;
-      sponsorModel = "Member";
+      sponsorModel = sponsorMember ? "Member" : "user";
       sponsorName = sponsor.name;
+      sponsorReferralId = sponsor.referral_id || sponsor.referralCode;
     }
 
+    const memberReferralId = await generateUniqueCode("REF");
     const member = await Member.create({
       memberId: await generateMemberId(),
-      referralCode: await generateUniqueCode("REF"),
+      referralCode: memberReferralId,
+      referral_id: memberReferralId,
+      added_by: sponsorReferralId,
       name,
       email,
       phone,
@@ -207,6 +214,8 @@ exports.addMember = async (req, res) => {
         email: member.email,
         phone: member.phone,
         referralCode: member.referralCode,
+          referral_id: member.referral_id,
+          added_by: member.added_by,
         package: pkg.name,
         sponsor: sponsorName,
       },
@@ -296,6 +305,8 @@ exports.getMembers = async (req, res) => {
           phone: m.phone,
           state: m.state,
           referralCode: m.referralCode,
+          referral_id: m.referral_id || m.referralCode,
+          added_by: m.added_by || "",
           referredByCode: sponsor ? sponsor.referralCode || "-" : "-",
           referredByName: sponsor ? sponsor.name : "-",
           packageId: m.package ? m.package._id : null,

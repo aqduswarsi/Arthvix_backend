@@ -38,6 +38,8 @@ const memberSchema = new mongoose.Schema(
     },
 
     referralCode: { type: String, unique: true },
+    referral_id: { type: String, unique: true, sparse: true, index: true },
+    added_by: { type: String, default: "", index: true },
 
     referredBy: {
       type: mongoose.Schema.Types.ObjectId,
