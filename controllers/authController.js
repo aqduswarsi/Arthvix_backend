@@ -1,5 +1,45 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/user');
+const Member = require('../models/member');
+const { ensureAdminReferral, generateUniqueCode } = require('../utils/referral');
+
+const resolveRegistrationReferrer = async (requestedCode) => {
+  const admin = await User.findOne({ role: 'admin' });
+  if (!admin) throw new Error('Admin referral account is not configured.');
+
+  const adminCode = await ensureAdminReferral(admin);
+  const code = String(requestedCode || '').trim().toUpperCase();
+  if (!code || code === adminCode) {
+    return { referrer: admin, referredByModel: 'user', referralCode: adminCode, isDefault: true };
+  }
+
+  const userReferrer = await User.findOne({ referralCode: code });
+  if (userReferrer) {
+    return { referrer: userReferrer, referredByModel: 'user', referralCode: userReferrer.referralCode, isDefault: false };
+  }
+
+  const memberReferrer = await Member.findOne({ referralCode: code });
+  if (memberReferrer) {
+    return { referrer: memberReferrer, referredByModel: 'Member', referralCode: memberReferrer.referralCode, isDefault: false };
+  }
+
+  throw new Error('Referral code is invalid.');
+};
+
+exports.getRegistrationReferral = async (req, res) => {
+  try {
+    const resolved = await resolveRegistrationReferrer(req.query.referralCode);
+    return res.status(200).json({
+      success: true,
+      referralCode: resolved.referralCode,
+      referralName: resolved.referrer.name,
+      referralType: resolved.referredByModel === 'Member' ? 'member' : resolved.referrer.role,
+      isDefaultAdminReferral: resolved.isDefault
+    });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+};
 
 const signToken = (id, role) =>
   jwt.sign(
@@ -12,23 +52,60 @@ const signToken = (id, role) =>
 
 exports.register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: 'Name, email, and password are required.' });
+    const { name, email, phone, state, password, referralCode } = req.body;
+    if (!name || !email || !phone || !state || !password) {
+      return res.status(400).json({ message: 'Name, email, phone, state, and password are required.' });
+    }
+    if (typeof phone !== 'string' || !/^[0-9]{10}$/.test(phone)) {
+      return res.status(400).json({ message: 'Phone must be a 10-digit number.' });
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters.' });
     }
 
-    const exists = await User.findOne({ email });
-    if (exists) return res.status(409).json({ message: 'An account with this email already exists.' });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const normalizedName = String(name).trim();
+    const normalizedState = String(state).trim();
+    const [existingEmail, existingUserPhone, existingMemberPhone] = await Promise.all([
+      User.findOne({ email: normalizedEmail }),
+      User.findOne({ phone }),
+      Member.findOne({ phone })
+    ]);
+    if (existingEmail) return res.status(409).json({ message: 'An account with this email already exists.' });
+    if (existingUserPhone || existingMemberPhone) {
+      return res.status(409).json({ message: 'An account with this phone number already exists.' });
+    }
 
-    const user = await User.create({ name, email, password });
+    const resolved = await resolveRegistrationReferrer(referralCode);
+    const ownReferralCode = await generateUniqueCode('REF');
+    const user = await User.create({
+      name,
+      email: normalizedEmail,
+      phone,
+      state: normalizedState,
+      password,
+      referralCode: ownReferralCode,
+      referredBy: resolved.referrer._id,
+      referredByModel: resolved.referredByModel
+    });
     const token = signToken(user._id, user.role);
 
     res.status(201).json({
       token,
-      user: { id: user._id, name: user.name, email: user.email, role: user.role },
+      user: {
+        id: user._id,
+        name: normalizedName,
+        email: user.email,
+        phone: user.phone,
+        state: user.state,
+        role: user.role,
+        referralCode: user.referralCode,
+        referredByCode: resolved.referralCode,
+        referredByName: resolved.referrer.name
+      },
     });
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    res.status(err.message === 'Admin referral account is not configured.' ? 503 : 400).json({ message: err.message });
   }
 };
 

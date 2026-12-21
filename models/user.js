@@ -11,9 +11,26 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    phone: {
+      type: String,
+      match: /^[0-9]{10}$/,
+      sparse: true,
+      unique: true,
+    },
+    state: { type: String, trim: true },
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ["user", "admin"], default: "user" },
     referralCode: { type: String, unique: true, sparse: true },
+    referredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      refPath: "referredByModel",
+      default: null,
+    },
+    referredByModel: {
+      type: String,
+      enum: ["user", "Member"],
+      default: "user",
+    },
   },
   { timestamps: true },
 );
