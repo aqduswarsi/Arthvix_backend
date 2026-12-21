@@ -718,9 +718,8 @@ const decryptBankValue = (encryptedValue) => {
 
 exports.getMemberBankDetails = async (req, res) => {
   try {
-    const member = await Member.findById(req.user._id).select(
-      "bankDetails +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted"
-    );
+    // Selecting bankDetails together with its children causes a MongoDB path collision.
+    const member = await Member.findById(req.user._id).select("bankDetails");
 
     if (!member) {
       return res.status(404).json({
@@ -1015,8 +1014,8 @@ exports.reviewMemberKyc = async (req, res) => {
       });
     }
 
-    const member = await Member.findById(req.user._id)
-  .select("bankDetails");
+    const member = await Member.findById(req.params.memberId)
+      .select("memberId name email bankDetails.kycStatus bankDetails.kycRejectionReason bankDetails.kycReviewedAt bankDetails.updatedAt +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted");
 
     if (!member) {
       return res.status(404).json({ success: false, message: "Member not found" });
