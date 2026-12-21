@@ -861,7 +861,9 @@ exports.saveMemberBankDetails = async (req, res) => {
       ifscCode: ifscCode.toUpperCase(),
       panNumberEncrypted: encryptBankValue(panNumber.toUpperCase()),
       upiId: upiId || "",
-      passbookPhoto: passbookPhoto || "",
+      passbookPhoto: req.file
+        ? `/uploads/${req.file.filename}`
+        : passbookPhoto || member.bankDetails?.passbookPhoto || "",
       updatedAt: new Date()
     };
 

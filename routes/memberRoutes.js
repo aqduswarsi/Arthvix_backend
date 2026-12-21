@@ -14,6 +14,7 @@ const {
 } = require("../controllers/memberController");
 
 const auth = require("../middleware/auth");
+const upload = require("../middleware/upload");
 
 // ========================================
 // PUBLIC MEMBER LOGIN
@@ -47,10 +48,19 @@ router.get(
 );
 
 // Save / Update own bank details
+router.post(
+  "/bank-details",
+  auth,
+  auth.requireRole("member"),
+  upload("passbookPhoto"),
+  saveMemberBankDetails
+);
+
 router.put(
   "/bank-details",
   auth,
   auth.requireRole("member"),
+  upload("passbookPhoto"),
   saveMemberBankDetails
 );
 
