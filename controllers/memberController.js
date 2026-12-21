@@ -731,13 +731,16 @@ exports.getMemberBankDetails = async (req, res) => {
 
     const bank = member.bankDetails || {};
 
-    const accountNumber = decryptBankValue(
-      bank.accountNumberEncrypted
-    );
-
-    const panNumber = decryptBankValue(
-      bank.panNumberEncrypted
-    );
+    let accountNumber = "";
+    let panNumber = "";
+    let bankDetailsWarning = "";
+    try {
+      accountNumber = decryptBankValue(bank.accountNumberEncrypted);
+      panNumber = decryptBankValue(bank.panNumberEncrypted);
+    } catch (decryptError) {
+      console.error("Member KYC bank field decryption failed:", decryptError.message);
+      bankDetailsWarning = "KYC status is available, but some bank details could not be loaded.";
+    }
     const kycStatus = bank.kycStatus || "not_submitted";
     const kycMessages = {
       not_submitted: "Please submit your KYC details.",
@@ -756,6 +759,7 @@ exports.getMemberBankDetails = async (req, res) => {
         canResubmit: ["not_submitted", "rejected"].includes(kycStatus),
         rejectionReason: kycStatus === "rejected" ? (bank.kycRejectionReason || "") : ""
       },
+      ...(bankDetailsWarning && { bankDetailsWarning }),
       bankDetails: {
         kycContactNumber: bank.kycContactNumber || "",
         accountType: bank.accountType || "savings",
