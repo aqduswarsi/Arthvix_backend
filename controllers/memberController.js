@@ -1015,8 +1015,8 @@ exports.reviewMemberKyc = async (req, res) => {
       });
     }
 
-    const member = await Member.findById(req.params.memberId)
-      .select("memberId name email bankDetails.kycStatus bankDetails.kycRejectionReason bankDetails.kycReviewedAt bankDetails.kycReviewedBy bankDetails.updatedAt +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted");
+    const member = await Member.findById(req.user._id)
+  .select("bankDetails");
 
     if (!member) {
       return res.status(404).json({ success: false, message: "Member not found" });
