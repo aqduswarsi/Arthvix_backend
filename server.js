@@ -26,6 +26,7 @@ app.use("/api/courses", require("./routes/courseRoutes"));
 // Serve uploaded images.
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use("/api/lectures", require("./routes/lectureRoutes"));
+app.use("/api/payments", require("./routes/paymentRoutes"));
 app.use('/api/sliders', require('./routes/sliderRoutes'));
 
 const PORT = process.env.PORT || 5000;

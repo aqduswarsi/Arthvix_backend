@@ -94,4 +94,10 @@ authenticate.requireRole = (...roles) => {
   };
 };
 
+authenticate.optional = (req, res, next) => {
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) return next();
+  return authenticate(req, res, next);
+};
+
 module.exports = authenticate;
