@@ -1,3 +1,4 @@
+const { MAX_LEVEL } = require("./levelPlan");
 
 const Member = require("../models/member");
 const User = require("../models/user");
@@ -54,7 +55,7 @@ function getParentKey(child, byReferralId) {
   return null;
 }
 
-async function getDescendants(root, maxGeneration = 6) {
+async function getDescendants(root, maxGeneration = MAX_LEVEL) {
   const visited = new Set([
     accountKey(root.modelName, root.account._id)
   ]);
@@ -62,7 +63,7 @@ async function getDescendants(root, maxGeneration = 6) {
   const result = [];
   let frontier = [{ ...root, generation: 0 }];
 
-  while (frontier.length && frontier[0].generation < Math.min(6, maxGeneration)) {
+  while (frontier.length && frontier[0].generation < Math.min(MAX_LEVEL, maxGeneration)) {
     const codes = [
       ...new Set(
         frontier.map((node) => getReferralId(node.account)).filter(Boolean)
@@ -396,7 +397,7 @@ function buildGlobalForest(accounts) {
         node.modelName,
         node.generation
       ),
-      children: node.generation < 6 ? node.children.map(toTree) : []
+      children: node.generation < MAX_LEVEL ? node.children.map(toTree) : []
     };
   }
 
@@ -404,7 +405,7 @@ function buildGlobalForest(accounts) {
 
   const generationCounts = summarizeGenerations(
     flatAccounts
-      .filter((node) => node.generation > 0 && node.generation <= 6)
+      .filter((node) => node.generation > 0 && node.generation <= MAX_LEVEL)
   );
 
   return {

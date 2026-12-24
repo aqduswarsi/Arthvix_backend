@@ -1,3 +1,4 @@
+const { LEVEL_RATES, MAX_LEVEL } = require("../services/levelPlan");
 const Member = require("../models/member");
 const Purchase = require("../models/coursePurchase");
 const { activePurchase, payoutStatus } = require("../services/membership");
@@ -40,7 +41,7 @@ const rupees = (paise) =>
 
 function calculateIncome(transactions) {
   const byGeneration = new Map(
-    Array.from({ length: 6 }, (_, index) => [
+    Array.from({ length: MAX_LEVEL }, (_, index) => [
       index + 1,
       {
         generation: index + 1,
@@ -68,6 +69,8 @@ function calculateIncome(transactions) {
 
     return {
       generation: line.generation,
+      level: line.generation,
+      percentage: LEVEL_RATES[line.generation - 1],
       creditedAmountPaise: line.creditedAmount,
       reversedAmountPaise: line.reversedAmount,
       netAmountPaise: line.netAmount,
@@ -204,7 +207,7 @@ exports.getGenerationMembers = async (req, res) => {
   try {
     const generation = Number(req.params.generation);
 
-    if (!Number.isInteger(generation) || generation < 1 || generation > 6) {
+    if (!Number.isInteger(generation) || generation < 1 || generation > MAX_LEVEL) {
       return res.status(400).json({
         success: false,
         message: "Generation must be an integer from 1 to 6"
@@ -544,7 +547,7 @@ exports.getAdminTransactions = async (req, res) => {
       if (
         !Number.isInteger(generation) ||
         generation < 1 ||
-        generation > 6
+        generation > MAX_LEVEL
       ) {
         return res.status(400).json({
           success: false,
