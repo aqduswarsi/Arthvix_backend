@@ -90,6 +90,7 @@ test("registration, six levels, paid access, reversals, payout checks and legacy
   await confirmPaidPurchase(first._id, { id: "p1" });
   assert.equal((await report("direct")).data[0].memberId, app.user.memberId);
   assert.equal((await report("income")).payoutStatus, "KYC approval required");
+  assert.equal((await report("income")).levelPlan.unlockedLevels, 0);
   const second = await buy(app.user.id, "b");
   await confirmPaidPurchase(second._id, { id: "p2" });
   await confirmPaidPurchase(second._id, { id: "p2" });
@@ -103,9 +104,11 @@ test("registration, six levels, paid access, reversals, payout checks and legacy
   await processRefund({ id: "r1", payment_id: "p2", amount: 2500 });
   assert.equal((await report("income")).totalGenerationIncomePaise, 750);
   assert.equal((await report("direct", app.token)).total, 0);
+  assert.equal((await report("income")).levelPlan.unlockedLevels, 1);
   await processRefund({ id: "r2", payment_id: "p2", amount: 7500 });
   assert.equal((await report("income")).totalGenerationIncomePaise, 0);
   assert.equal((await report("direct", app.token)).locked, true);
+  assert.equal((await report("income")).levelPlan.unlockedLevels, 0);
   const listed = await call("/genealogy/admin/members?type=member", undefined, admin);
   assert.equal(listed.total, 2);
   assert.equal(listed.data.find(m => m.memberId === a.memberId).hasPurchasedCourse, true);
@@ -127,8 +130,8 @@ test("registration, six levels, paid access, reversals, payout checks and legacy
   assert.equal(await Ledger.countDocuments({ coursePurchaseId: third._id }), 0);
   const middle = await buy(chain[2].id, "middle");
   await confirmPaidPurchase(middle._id, { id: "p4" });
-  // The unpaid direct sponsor is skipped. Level 2 remains at 4%.
-  assert.equal((await report("income")).totalGenerationIncomePaise, 400);
+  // A purchase two levels down cannot unlock income for the grandparent.
+  assert.equal((await report("income")).totalGenerationIncomePaise, 0);
   for (let i = 1; i <= 5; i++) {
     if (i === 2) continue;
     const p = await buy(chain[i].id, "chain" + i);
@@ -136,10 +139,40 @@ test("registration, six levels, paid access, reversals, payout checks and legacy
   }
   await confirmPaidPurchase(middle._id, { id: "p4" });
   assert.equal(await Ledger.countDocuments({ coursePurchaseId: middle._id, generation: 1 }), 0);
+  const repeat = await buy(app.user.id, "repeat");
+  await confirmPaidPurchase(repeat._id, { id: "repeat" });
+  assert.equal((await report("direct")).levelPlan.paidDirects, 1);
+  const before = await buy(chain[2].id, "before");
+  await confirmPaidPurchase(before._id, { id: "before" });
+  assert.equal(await Ledger.countDocuments({ coursePurchaseId: before._id, generation: 2 }), 0);
+  // Give each sponsor enough distinct direct buyers for their actual distance.
+  let index = 100;
+  for (let i = 0; i < 5; i++) {
+    for (let n = 1; n < 6 - i; n++) {
+      const row = (await call("/members", { ...profile(++index), referralCode: chain[i].referralCode }, admin)).member;
+      const order = await buy(row.id, "extra-" + index);
+      await confirmPaidPurchase(order._id, { id: "extra-" + index });
+      if (i === 0) assert.equal((await report("generations")).levelPlan.unlockedLevels, n + 1);
+    }
+  }
+  await confirmPaidPurchase(before._id, { id: "before" });
+  assert.equal(await Ledger.countDocuments({ coursePurchaseId: before._id, generation: 2 }), 0);
   const last = await buy(chain[6].id, "last");
   await confirmPaidPurchase(last._id, { id: "p5" });
   const credits = await Ledger.find({ coursePurchaseId: last._id }).sort({ generation: 1 });
   assert.deepEqual(credits.map(row => row.commissionAmount), [1000, 400, 250, 150, 120, 80]);
+  const seventh = (await call("/members", { ...profile(200), referralCode: a.referralCode }, admin)).member;
+  const extra = await buy(seventh.id, "seventh");
+  await confirmPaidPurchase(extra._id, { id: "seventh" });
+  assert.deepEqual((await report("income")).levelPlan,
+    { hasPurchasedCourse: true, paidDirects: 7, unlockedLevels: 6, maxLevels: 6 });
+  await processRefund({ id: "r3", payment_id: "seventh", amount: 10000 });
+  await processRefund({ id: "r4", payment_id: "extra-101", amount: 10000 });
+  assert.equal((await report("income")).levelPlan.unlockedLevels, 5);
+  const after = await buy(chain[6].id, "after");
+  await confirmPaidPurchase(after._id, { id: "after" });
+  assert.equal(await Ledger.countDocuments({ coursePurchaseId: after._id, generation: 6 }), 0);
+  assert.equal(await Ledger.countDocuments({ coursePurchaseId: last._id, generation: 6 }), 1);
   const old = await User.create({ ...profile(9), referralCode: "REF123TEST" });
   const original = await buy(old._id, "legacy", "user");
   await Purchase.updateOne({ _id: original._id }, { status: "paid", paidAt: new Date() });

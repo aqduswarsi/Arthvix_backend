@@ -32,7 +32,13 @@ Email and phone login both issue member tokens after migration.
 A positive paid or partially refunded course unlocks personal reports. A complete
 refund of the last qualifying course locks them again. Registered referrals remain
 linked even when their sponsor has no qualifying purchase. Commission uses the
-original six positions. Unpaid or inactive member sponsors are skipped. Admin
+original six positions. Each distinct direct buyer with a qualifying purchase
+unlocks one income level for an active sponsor who also owns a paid course, up to
+six. The first direct purchase counts immediately. Duplicate purchases do not
+add levels. A full refund of a direct buyer’s last paid course can reduce future
+eligibility. Previously credited purchases retain their original commission entries
+and only refunds of those purchases reverse them. No commissions are backfilled
+when another level opens. Admin
 sponsors retain their existing treatment. Payout review uses active course access,
 approved KYC and positive net commissions. It records no withdrawals or transfers.
 

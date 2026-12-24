@@ -1,7 +1,7 @@
 const { LEVEL_RATES, MAX_LEVEL } = require("../services/levelPlan");
 const Member = require("../models/member");
 const Purchase = require("../models/coursePurchase");
-const { activePurchase, payoutStatus } = require("../services/membership");
+const { activePurchase, payoutStatus, levelProgress } = require("../services/membership");
 
 const CommissionTransaction = require("../models/courseCommissionTransaction");
 
@@ -155,7 +155,9 @@ exports.getDirectReferrals = async (req, res) => {
 
     const { descendants } = await getDescendants(root, 1);
 
+    const progress = await levelProgress([root]);
     return res.status(200).json({
+      levelPlan: progress(root),
       success: true,
       total: descendants.length,
       data: descendants.map((node) =>
@@ -187,7 +189,9 @@ exports.getGenerationCounts = async (req, res) => {
     const { descendants } = await getDescendants(root);
     const generations = summarizeGenerations(descendants);
 
+    const progress = await levelProgress([root]);
     return res.status(200).json({
+      levelPlan: progress(root),
       success: true,
       totalGenealogyMembers: descendants.filter(
         (node) => node.modelName === "Member"
@@ -266,7 +270,9 @@ exports.getIncome = async (req, res) => {
       .lean();
 
     const income = calculateIncome(transactions);
+    const progress = await levelProgress([root]);
     return res.status(200).json({
+      levelPlan: progress(root),
       success: true,
       ...income,
       payoutStatus: req.user.role === "admin" ? undefined :
@@ -462,10 +468,7 @@ exports.getAdminMembers = async (req, res) => {
       ])
     );
 
-    const buyers = await Purchase.distinct("buyerId", {
-      ...activePurchase, ...(type === "member" && { buyerRole: "member" }), buyerId: { $in: paginated.map(node => node.account._id) }
-    });
-    const paid = new Set(buyers.map(String));
+    const progress = await levelProgress(paginated);
     const responseData = paginated.map((node) => {
       const parent = node.parentIdentity
         ? parentMap.get(node.parentIdentity)
@@ -491,7 +494,7 @@ exports.getAdminMembers = async (req, res) => {
             }
           : null,
         status: node.account.status || "active",
-        hasPurchasedCourse: paid.has(String(node.account._id)),
+        ...progress(node),
         createdAt: node.account.createdAt || null
       };
     });

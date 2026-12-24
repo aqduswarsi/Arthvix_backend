@@ -1,4 +1,4 @@
-const { hasPurchase } = require("./membership");
+const { levelProgress } = require("./membership");
 const mongoose = require("mongoose");
 const Member = require("../models/member");
 const User = require("../models/user");
@@ -102,16 +102,17 @@ async function creditPurchaseCommissions(purchase, session) {
   if (!member) return { credited: 0, generations: [] };
 
   const chain = await resolveSponsorChain(member, Buyer.modelName, session);
+  const progress = await levelProgress(chain, { session, at: purchase.paidAt });
   const calculations = calculateLevelCommissions(Number(purchase.amount), chain);
   let credited = 0;
   const generations = [];
 
   for (const item of calculations) {
     if (item.commissionAmount <= 0 || !item.sponsor.referralId) continue;
-    // Skip unpaid sponsors without moving another sponsor into their level.
-    const { role, account } = item.sponsor;
-    if (role !== "admin" && (account.status === "inactive" ||
-      !await hasPurchase(account._id, role, { session, at: purchase.paidAt }))) continue;
+    // The just-confirmed purchase counts for its direct sponsor in this session.
+    // A locked position never moves another sponsor up the chain.
+    if (item.sponsor.role !== "admin" &&
+        progress(item.sponsor).unlockedLevels < item.generation) continue;
     generations.push({ generation: item.generation, percentage: item.percentage, commissionAmount: item.commissionAmount });
     const isMemberReceiver = item.sponsor.modelName === "Member";
     const isUserReceiver = item.sponsor.modelName === "user";
