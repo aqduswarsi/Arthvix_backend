@@ -50,7 +50,14 @@ const authenticate = async (req, res, next) => {
     // ADMIN / USER TOKEN VERIFICATION
     // ========================================
 
-    const user = await User.findById(decoded.id);
+    // Reusing an original sponsor ID must never revive a pre-recovery token.
+    const dedicated = process.env.ADMIN_STORAGE === "admins";
+    if (dedicated && (decoded.role !== "admin" || typeof decoded.sessionVersion !== "string" || !decoded.sessionVersion)) {
+      return res.status(401).json({ message: "Please sign in again." });
+    }
+    const user = dedicated
+      ? await User.findOne({ _id: decoded.id, role: "admin", sessionVersion: decoded.sessionVersion })
+      : await User.findById(decoded.id);
 
     if (!user) {
       return res.status(401).json({

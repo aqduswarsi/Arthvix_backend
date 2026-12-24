@@ -48,4 +48,7 @@ userSchema.methods.comparePassword = function (plain) {
   return bcrypt.compare(plain, this.password);
 };
 
-module.exports = mongoose.model("user", userSchema);
+// Keep legacy databases unchanged until the operator has verified recovery.
+module.exports = process.env.ADMIN_STORAGE === "admins"
+  ? require("./admin")
+  : mongoose.model("user", userSchema);

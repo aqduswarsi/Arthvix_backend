@@ -24,7 +24,7 @@ app.get('/', (req, res) => {
 // Routes
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/admin', require('./routes/admin'));
-app.use('/api/users', require('./routes/userRoutes'));
+if (process.env.ADMIN_STORAGE !== 'admins') app.use('/api/users', require('./routes/userRoutes'));
 app.use("/api/packages", require("./routes/packageRoutes"));
 app.use("/api/members", require("./routes/memberRoutes"));
 app.use("/api/course-categories", require("./routes/courseCategoryRoutes"));
@@ -39,5 +39,5 @@ app.use('/api/sliders', require('./routes/sliderRoutes'));
 const PORT = process.env.PORT || 5000;
 
 connectDB().then(() => {
-  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+  app.listen(PORT, process.env.ARTHVIX_BIND_HOST || undefined, () => console.log(`Server running on port ${PORT}`));
 });

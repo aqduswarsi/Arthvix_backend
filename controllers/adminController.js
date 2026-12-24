@@ -21,6 +21,10 @@ exports.changePassword = async (req, res) => {
         .status(400)
         .json({ message: "New password and confirm password are required" });
     }
+    if (process.env.ADMIN_STORAGE === "admins" &&
+        (typeof newPassword !== "string" || newPassword.length < 12 || Buffer.byteLength(newPassword) > 72)) {
+      return res.status(400).json({ message: "Use at least 12 characters and at most 72 bytes." });
+    }
     if (newPassword.length < 6) {
       return res
         .status(400)
@@ -45,7 +49,7 @@ exports.changePassword = async (req, res) => {
     user.password = newPassword; // the pre('save') hook in the model hashes it
     await user.save();
 
-    res.json({ message: "Password changed successfully" });
+    res.json({ message: "Password changed successfully", signInAgain: process.env.ADMIN_STORAGE === "admins" });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

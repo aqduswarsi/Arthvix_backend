@@ -1,5 +1,8 @@
 require("dotenv").config();
 const mongoose = require("mongoose");
+if (process.env.ADMIN_STORAGE === "admins") {
+  throw new Error("Legacy script disabled for dedicated admins. Use scripts/recoverAdmin.js.");
+}
 const User = require("../models/user");
 const Member = require("../models/member");
 const { ensureAdminReferral, generateUniqueCode } = require("../utils/referral");
