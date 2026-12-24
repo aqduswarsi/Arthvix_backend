@@ -43,9 +43,9 @@ exports.getRegistrationReferral = async (req, res) => {
   }
 };
 
-const signToken = (id, role) =>
+const signToken = (id, role, sessionVersion) =>
   jwt.sign(
-    { id, role },
+    { id, role, sessionVersion },
     process.env.JWT_SECRET,
     {
       expiresIn: String(process.env.JWT_EXPIRES_IN || '7d').trim(),
@@ -115,13 +115,15 @@ exports.createAccount = async (req, res, admin) => {
 const handleLogin = async (req, res, requiredRole) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       return res.status(400).json({ message: 'Enter your email and password.' });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
+    const dedicated = process.env.ADMIN_STORAGE === 'admins';
+    const user = await User.findOne({ email: email.trim().toLowerCase(), role: requiredRole })
+      .select(dedicated ? '+password +sessionVersion' : '+password');
     if (
-      !user ||
+      !user || (dedicated && !user.sessionVersion) ||
       !(await user.comparePassword(password)) ||
       user.role !== requiredRole
     ) {
@@ -132,7 +134,7 @@ const handleLogin = async (req, res, requiredRole) => {
       });
     }
 
-    const token = signToken(user._id, user.role);
+    const token = signToken(user._id, user.role, user.sessionVersion);
     res.json({
       token,
       user: { id: user._id, name: user.name, email: user.email, role: user.role },
@@ -150,7 +152,7 @@ exports.memberLogin = async (req, res) => {
   }
   const filter = byEmail ? { email: email.trim().toLowerCase() } : { phone };
   const member = await Member.findOne(filter).select('+password');
-  if (!member && byEmail) return handleLogin(req, res, 'user');
+  if (!member && byEmail && process.env.ADMIN_STORAGE !== 'admins') return handleLogin(req, res, 'user');
   if (!member || !(await member.comparePassword(password))) {
     return res.status(401).json({ message: 'Incorrect login details.' });
   }
@@ -164,6 +166,6 @@ exports.login = exports.memberLogin;
 exports.adminLogin = (req, res) => handleLogin(req, res, 'admin');
 
 exports.me = async (req, res) => {
-  const { bankDetails, ...profile } = req.user.toObject?.() ?? req.user;
+  const { bankDetails, sessionVersion, password, ...profile } = req.user.toObject?.() ?? req.user;
   res.json({ user: { ...profile, joinedAt: profile.createdAt } });
 };

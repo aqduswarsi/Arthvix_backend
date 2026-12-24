@@ -1,7 +1,11 @@
+if (require.main === module) require("dotenv").config();
 // Stop writers and back up the DB before --apply. Default mode only checks records.
 // Requires a replica set or sharded cluster for the atomic move.
 const mongoose = require("mongoose");
 const Member = require("../models/member");
+if (process.env.ADMIN_STORAGE === "admins") {
+  throw new Error("Legacy script disabled for dedicated admins. Use scripts/recoverAdmin.js.");
+}
 const User = require("../models/user");
 const Purchase = require("../models/coursePurchase");
 const Commission = require("../models/courseCommissionTransaction");
@@ -78,7 +82,6 @@ async function unifyMembers(apply = false) {
 
 module.exports = unifyMembers;
 if (require.main === module) {
-  require("dotenv").config();
   const apply = process.argv.includes("--apply");
   mongoose.connect(process.env.MONGO_URI, { autoIndex: false, autoCreate: false })
     .then(() => unifyMembers(apply))
