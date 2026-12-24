@@ -1,10 +1,10 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/user');
 const Member = require('../models/member');
-const { ensureAdminReferral, generateUniqueCode } = require('../utils/referral');
+const { ensureAdminReferral, generateUniqueCode, generateMemberId } = require('../utils/referral');
 
-const resolveRegistrationReferrer = async (requestedCode) => {
-  const admin = await User.findOne({ role: 'admin' });
+const resolveRegistrationReferrer = async (requestedCode, defaultAdmin) => {
+  const admin = defaultAdmin || await User.findOne({ role: 'admin' });
   if (!admin) throw new Error('Admin referral account is not configured.');
 
   const adminCode = await ensureAdminReferral(admin);
@@ -52,7 +52,9 @@ const signToken = (id, role) =>
     }
   );
 
-exports.register = async (req, res) => {
+exports.register = (req, res) => exports.createAccount(req, res);
+
+exports.createAccount = async (req, res, admin) => {
   try {
     const { name, email, phone, state, password, referralCode } = req.body;
     if (!name || !email || !phone || !state || !password) {
@@ -68,20 +70,22 @@ exports.register = async (req, res) => {
     const normalizedEmail = String(email).trim().toLowerCase();
     const normalizedName = String(name).trim();
     const normalizedState = String(state).trim();
-    const [existingEmail, existingUserPhone, existingMemberPhone] = await Promise.all([
+    const [existingEmail, existingUserPhone, existingMemberPhone, memberEmail] = await Promise.all([
       User.findOne({ email: normalizedEmail }),
       User.findOne({ phone }),
-      Member.findOne({ phone })
+      Member.exists({ phone }),
+      Member.exists({ email: normalizedEmail })
     ]);
-    if (existingEmail) return res.status(409).json({ message: 'An account with this email already exists.' });
+    if (existingEmail || memberEmail) return res.status(409).json({ message: 'An account with this email already exists.' });
     if (existingUserPhone || existingMemberPhone) {
       return res.status(409).json({ message: 'An account with this phone number already exists.' });
     }
 
-    const resolved = await resolveRegistrationReferrer(referralCode);
+    const resolved = await resolveRegistrationReferrer(referralCode, admin);
     const ownReferralCode = await generateUniqueCode('REF');
-    const user = await User.create({
-      name,
+    const user = await Member.create({
+      memberId: await generateMemberId(),
+      name: normalizedName,
       email: normalizedEmail,
       phone,
       state: normalizedState,
@@ -92,23 +96,18 @@ exports.register = async (req, res) => {
       referredBy: resolved.referrer._id,
       referredByModel: resolved.referredByModel
     });
-    const token = signToken(user._id, user.role);
-
-    res.status(201).json({
-      token,
-      user: {
-        id: user._id,
-        name: normalizedName,
-        email: user.email,
-        phone: user.phone,
-        state: user.state,
-        role: user.role,
-        referralCode: user.referralCode,
-        referredByCode: resolved.referralCode,
-        referredByName: resolved.referrer.name
-      },
-    });
+    const profile = {
+      id: user._id, memberId: user.memberId, role: 'member',
+      name: user.name, email: user.email, phone, state: user.state,
+      referralCode: user.referralCode, referral_id: user.referral_id,
+      added_by: user.added_by, sponsor: resolved.referrer.name,
+      referredByCode: resolved.referralCode, referredByName: resolved.referrer.name
+    };
+    if (admin) return res.status(201).json({ member: profile });
+    // The mobile registration client expects the "user" response key.
+    return res.status(201).json({ token: signToken(user._id, 'member'), user: profile });
   } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ message: 'Account already exists. Please check email and phone.' });
     res.status(err.message === 'Admin referral account is not configured.' ? 503 : 400).json({ message: err.message });
   }
 };
@@ -143,9 +142,28 @@ const handleLogin = async (req, res, requiredRole) => {
   }
 };
 
-exports.login = (req, res) => handleLogin(req, res, 'user');
+exports.memberLogin = async (req, res) => {
+  const { phone, email, password } = req.body;
+  const byEmail = typeof email === 'string' && email.trim();
+  if (typeof password !== 'string' || (!byEmail && (typeof phone !== 'string' || !/^[0-9]{10}$/.test(phone)))) {
+    return res.status(400).json({ message: 'Enter a phone number or email and password.' });
+  }
+  const filter = byEmail ? { email: email.trim().toLowerCase() } : { phone };
+  const member = await Member.findOne(filter).select('+password');
+  if (!member && byEmail) return handleLogin(req, res, 'user');
+  if (!member || !(await member.comparePassword(password))) {
+    return res.status(401).json({ message: 'Incorrect login details.' });
+  }
+  if (member.status !== 'active') return res.status(403).json({ message: 'Account inactive.' });
+  const { _id, memberId, name, state, referralCode, referral_id, status, createdAt } = member;
+  const profile = { _id, id: _id, memberId, name, state, referralCode, referral_id, status,
+    email: member.email, phone: member.phone, role: 'member', joinedAt: createdAt };
+  return res.json({ token: signToken(_id, 'member'), member: profile, user: profile });
+};
+exports.login = exports.memberLogin;
 exports.adminLogin = (req, res) => handleLogin(req, res, 'admin');
 
 exports.me = async (req, res) => {
-  res.json({ user: req.user });
+  const { bankDetails, ...profile } = req.user.toObject?.() ?? req.user;
+  res.json({ user: { ...profile, joinedAt: profile.createdAt } });
 };

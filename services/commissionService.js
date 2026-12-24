@@ -1,3 +1,4 @@
+const { levelProgress } = require("./membership");
 const mongoose = require("mongoose");
 const Member = require("../models/member");
 const User = require("../models/user");
@@ -5,7 +6,7 @@ const CoursePurchase = require("../models/coursePurchase");
 const CommissionTransaction = require("../models/courseCommissionTransaction");
 const CourseRefund = require("../models/courseRefund");
 
-const GENERATION_RATES = [10, 4, 2.5, 1.5, 1.2, 0.8];
+const { LEVEL_RATES, MAX_LEVEL, calculateLevelCommissions } = require("./levelPlan");
 
 const applySession = (query, session) => session ? query.session(session) : query;
 
@@ -55,13 +56,13 @@ async function findLegacySponsor(account, modelName, session) {
   return sponsor ? { account: sponsor, modelName: sponsorModel } : null;
 }
 
-async function resolveSponsorChain(purchaser, purchaserModelName, session, limit = 6) {
+async function resolveSponsorChain(purchaser, purchaserModelName, session, limit = MAX_LEVEL) {
   const chain = [];
   const visited = new Set([`${purchaserModelName}:${String(purchaser._id)}`]);
   let current = purchaser;
   let currentModel = purchaserModelName;
 
-  for (let generation = 1; generation <= limit; generation += 1) {
+  for (let generation = 1; generation <= Math.min(MAX_LEVEL, limit); generation += 1) {
     let sponsor = current.added_by
       ? await findAccountByReferralId(current.added_by, session)
       : await findLegacySponsor(current, currentModel, session);
@@ -84,19 +85,6 @@ async function resolveSponsorChain(purchaser, purchaserModelName, session, limit
   return chain;
 }
 
-function calculateGenerationCommissions(eligibleAmount, chain) {
-  return chain.slice(0, 6).map((sponsor, index) => {
-    const percentage = GENERATION_RATES[index];
-    return {
-      generation: index + 1,
-      percentage,
-      eligiblePurchaseAmount: eligibleAmount,
-      commissionAmount: Math.round(eligibleAmount * percentage / 100),
-      sponsor
-    };
-  });
-}
-
 function calculateRefundCommissionReversal(commissionAmount, purchaseAmount, refundedAmountBefore, thisRefundAmount) {
   if (purchaseAmount <= 0 || thisRefundAmount <= 0) return 0;
   const cumulativeRefund = Math.min(purchaseAmount, refundedAmountBefore + thisRefundAmount);
@@ -106,18 +94,26 @@ function calculateRefundCommissionReversal(commissionAmount, purchaseAmount, ref
 }
 
 async function creditPurchaseCommissions(purchase, session) {
-  if (purchase.buyerRole !== "member") return { credited: 0, generations: [] };
+  if (purchase.commissionsProcessedAt) return { credited: 0, generations: [] };
   if (purchase.status !== "paid") return { credited: 0, generations: [] };
 
-  const member = await applySession(Member.findById(purchase.buyerId), session);
+  const Buyer = purchase.buyerRole === "member" ? Member : User;
+  const member = await applySession(Buyer.findById(purchase.buyerId), session);
   if (!member) return { credited: 0, generations: [] };
 
-  const chain = await resolveSponsorChain(member, "Member", session, 6);
-  const calculations = calculateGenerationCommissions(Number(purchase.amount), chain);
+  const chain = await resolveSponsorChain(member, Buyer.modelName, session);
+  const progress = await levelProgress(chain, { session, at: purchase.paidAt });
+  const calculations = calculateLevelCommissions(Number(purchase.amount), chain);
   let credited = 0;
+  const generations = [];
 
   for (const item of calculations) {
     if (item.commissionAmount <= 0 || !item.sponsor.referralId) continue;
+    // The just-confirmed purchase counts for its direct sponsor in this session.
+    // A locked position never moves another sponsor up the chain.
+    if (item.sponsor.role !== "admin" &&
+        progress(item.sponsor).unlockedLevels < item.generation) continue;
+    generations.push({ generation: item.generation, percentage: item.percentage, commissionAmount: item.commissionAmount });
     const isMemberReceiver = item.sponsor.modelName === "Member";
     const isUserReceiver = item.sponsor.modelName === "user";
     const entry = {
@@ -150,7 +146,9 @@ async function creditPurchaseCommissions(purchase, session) {
       if (error.code !== 11000 || session) throw error;
     }
   }
-  return { credited, generations: calculations.map(({ generation, percentage, commissionAmount }) => ({ generation, percentage, commissionAmount })) };
+  purchase.commissionsProcessedAt = new Date();
+  await purchase.save(session ? { session } : undefined);
+  return { credited, generations };
 }
 
 async function confirmPaidPurchase(purchaseId, payment) {
@@ -158,6 +156,9 @@ async function confirmPaidPurchase(purchaseId, payment) {
     const purchase = await applySession(CoursePurchase.findById(purchaseId), session);
     if (!purchase) throw new Error("Course purchase not found");
     if (["refunded", "partially_refunded"].includes(purchase.status)) {
+      return { purchase, commission: { credited: 0, generations: [] } };
+    }
+    if (purchase.status === "paid" && purchase.commissionsProcessedAt) {
       return { purchase, commission: { credited: 0, generations: [] } };
     }
     purchase.status = "paid";
@@ -178,7 +179,7 @@ async function markPaymentFailed(orderId, paymentId) {
 }
 
 async function reversePurchaseCommissions(purchase, refund, session) {
-  if (purchase.buyerRole !== "member") return 0;
+
   const credits = await applySession(
     CommissionTransaction.find({ coursePurchaseId: purchase._id, transactionType: "commission" }),
     session
@@ -285,8 +286,8 @@ async function failRefund(refundPayload) {
 }
 
 module.exports = {
-  GENERATION_RATES,
-  calculateGenerationCommissions,
+  GENERATION_RATES: LEVEL_RATES,
+  calculateGenerationCommissions: calculateLevelCommissions,
   calculateRefundCommissionReversal,
   resolveSponsorChain,
   creditPurchaseCommissions,

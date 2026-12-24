@@ -4,7 +4,7 @@ const bcrypt = require("bcryptjs");
 
 const memberSchema = new mongoose.Schema(
   {
-    memberId: { type: String, unique: true },
+    memberId: { type: String, required: true, unique: true },
 
     name: { type: String, required: true, trim: true },
 
@@ -20,6 +20,7 @@ const memberSchema = new mongoose.Schema(
       type: String,
       required: true,
       match: /^[0-9]{10}$/,
+      unique: true,
     },
 
     state: { type: String, required: true, trim: true },
@@ -34,7 +35,7 @@ const memberSchema = new mongoose.Schema(
     package: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Package",
-      required: true,
+      default: null,
     },
 
     referralCode: { type: String, unique: true },
@@ -56,7 +57,7 @@ const memberSchema = new mongoose.Schema(
     paymentMode: {
       type: String,
       enum: ["cash", "online"],
-      default: "cash",
+      default: null,
     },
 
     status: {

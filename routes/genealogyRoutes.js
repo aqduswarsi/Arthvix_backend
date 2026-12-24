@@ -14,6 +14,8 @@ router.use(
 // MEMBER / USER DASHBOARD
 // ========================================
 
+router.use("/me", require("../services/membership").requirePurchase);
+
 router.get("/me/tree", controller.getTree);
 router.get("/me/direct", controller.getDirectReferrals);
 router.get("/me/generations", controller.getGenerationCounts);
@@ -28,6 +30,8 @@ router.get("/me/transactions", controller.getCommissionHistory);
 // GLOBAL ADMIN GENEALOGY
 // ADMIN ONLY
 // ========================================
+
+router.get("/admin/payouts", auth.requireRole("admin"), controller.getPayoutEligibility);
 
 router.get(
   "/admin/tree",

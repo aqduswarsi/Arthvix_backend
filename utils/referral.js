@@ -47,4 +47,16 @@ const ensureAdminReferral = async (adminUser) => {
   return savedCode;
 };
 
-module.exports = { generateUniqueCode, ensureAdminReferral };
+const generateMemberId = async () => {
+  for (let i = 0; i < 10; i++) {
+    const id = "ARB" + Math.floor(100000 + Math.random() * 900000);
+
+    if (!(await Member.exists({ memberId: id }))) {
+      return id;
+    }
+  }
+
+  throw new Error("Could not generate a unique member id");
+};
+
+module.exports = { generateUniqueCode, ensureAdminReferral, generateMemberId };
