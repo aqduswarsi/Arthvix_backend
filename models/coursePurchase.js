@@ -51,6 +51,7 @@ const coursePurchaseSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    commissionsProcessedAt: Date,
     paidAt: {
       type: Date,
       default: null

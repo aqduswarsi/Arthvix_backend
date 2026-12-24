@@ -54,7 +54,7 @@ function getParentKey(child, byReferralId) {
   return null;
 }
 
-async function getDescendants(root, maxGeneration = Number.POSITIVE_INFINITY) {
+async function getDescendants(root, maxGeneration = 6) {
   const visited = new Set([
     accountKey(root.modelName, root.account._id)
   ]);
@@ -62,7 +62,7 @@ async function getDescendants(root, maxGeneration = Number.POSITIVE_INFINITY) {
   const result = [];
   let frontier = [{ ...root, generation: 0 }];
 
-  while (frontier.length) {
+  while (frontier.length && frontier[0].generation < Math.min(6, maxGeneration)) {
     const codes = [
       ...new Set(
         frontier.map((node) => getReferralId(node.account)).filter(Boolean)
@@ -396,7 +396,7 @@ function buildGlobalForest(accounts) {
         node.modelName,
         node.generation
       ),
-      children: node.children.map(toTree)
+      children: node.generation < 6 ? node.children.map(toTree) : []
     };
   }
 
@@ -404,7 +404,7 @@ function buildGlobalForest(accounts) {
 
   const generationCounts = summarizeGenerations(
     flatAccounts
-      .filter((node) => node.generation > 0)
+      .filter((node) => node.generation > 0 && node.generation <= 6)
   );
 
   return {

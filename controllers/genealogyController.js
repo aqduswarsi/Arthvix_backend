@@ -1,3 +1,6 @@
+const Member = require("../models/member");
+const Purchase = require("../models/coursePurchase");
+const { activePurchase, payoutStatus } = require("../services/membership");
 
 const CommissionTransaction = require("../models/courseCommissionTransaction");
 
@@ -201,10 +204,10 @@ exports.getGenerationMembers = async (req, res) => {
   try {
     const generation = Number(req.params.generation);
 
-    if (!Number.isInteger(generation) || generation < 1) {
+    if (!Number.isInteger(generation) || generation < 1 || generation > 6) {
       return res.status(400).json({
         success: false,
-        message: "Generation must be a positive integer"
+        message: "Generation must be an integer from 1 to 6"
       });
     }
 
@@ -259,9 +262,12 @@ exports.getIncome = async (req, res) => {
       .find(accountQuery(root))
       .lean();
 
+    const income = calculateIncome(transactions);
     return res.status(200).json({
       success: true,
-      ...calculateIncome(transactions)
+      ...income,
+      payoutStatus: req.user.role === "admin" ? undefined :
+        payoutStatus(true, root.account.bankDetails?.kycStatus, income.totalGenerationIncomePaise)
     });
   } catch (error) {
     return res.status(500).json({
@@ -303,7 +309,9 @@ exports.getCommissionHistory = async (req, res) => {
       total,
       page,
       limit,
-      data: transactions
+      data: transactions.map(row => ({
+        ...row, commissionAmountPaise: row.commissionAmount, createdAt: row.transactionDate
+      }))
     });
   } catch (error) {
     return res.status(500).json({
@@ -347,13 +355,15 @@ exports.getAdminTree = async (req, res) => {
 // GET /api/genealogy/admin/overview
 exports.getAdminOverview = async (req, res) => {
   try {
-    const [accounts, transactions, adminCount, userCount, memberCount] =
+    const [accounts, transactions, adminCount, userCount, memberCount, totalCourses, totalKyc] =
       await Promise.all([
         getAllAccounts(),
         CommissionTransaction.find().lean(),
         require("../models/user").countDocuments({ role: "admin" }),
         require("../models/user").countDocuments({ role: "user" }),
-        require("../models/member").countDocuments()
+        Member.countDocuments(),
+        require("../models/course").countDocuments(),
+        Member.countDocuments({ "bankDetails.kycStatus": { $in: ["pending", "approved", "rejected"] } })
       ]);
 
     const result = buildGlobalForest(accounts);
@@ -364,6 +374,7 @@ exports.getAdminOverview = async (req, res) => {
       overview: {
         totalAccounts: result.totalAccounts,
         totalAdmins: adminCount,
+        totalCourses, totalKyc,
         totalUsers: userCount,
         totalMembers: memberCount,
         totalRoots: result.roots.length,
@@ -448,6 +459,10 @@ exports.getAdminMembers = async (req, res) => {
       ])
     );
 
+    const buyers = await Purchase.distinct("buyerId", {
+      ...activePurchase, ...(type === "member" && { buyerRole: "member" }), buyerId: { $in: paginated.map(node => node.account._id) }
+    });
+    const paid = new Set(buyers.map(String));
     const responseData = paginated.map((node) => {
       const parent = node.parentIdentity
         ? parentMap.get(node.parentIdentity)
@@ -473,6 +488,7 @@ exports.getAdminMembers = async (req, res) => {
             }
           : null,
         status: node.account.status || "active",
+        hasPurchasedCourse: paid.has(String(node.account._id)),
         createdAt: node.account.createdAt || null
       };
     });
@@ -580,7 +596,9 @@ exports.getAdminTransactions = async (req, res) => {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
-      data: transactions
+      data: transactions.map(row => ({
+        ...row, commissionAmountPaise: row.commissionAmount, createdAt: row.transactionDate
+      }))
     });
   } catch (error) {
     return res.status(500).json({
@@ -588,4 +606,31 @@ exports.getAdminTransactions = async (req, res) => {
       message: error.message
     });
   }
+};
+
+// This is a review list. Net commissions are not a bank balance or a transfer receipt.
+exports.getPayoutEligibility = async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 25));
+  const ids = await Purchase.distinct("buyerId", { ...activePurchase, buyerRole: "member" });
+  const filter = { _id: { $in: ids }, status: "active" };
+  const [members, total] = await Promise.all([
+    Member.find(filter).select("name memberId bankDetails.kycStatus").sort({ memberId: 1 })
+      .skip((page - 1) * limit).limit(limit).lean(),
+    Member.countDocuments(filter)
+  ]);
+  const totals = await CommissionTransaction.aggregate([
+    { $match: { receiverRole: "member", receiverMemberId: { $in: members.map(m => m._id) } } },
+    { $group: { _id: "$receiverMemberId", net: { $sum: { $cond: [
+      { $eq: ["$transactionType", "refund_reversal"] }, { $multiply: [-1, "$commissionAmount"] }, "$commissionAmount"
+    ] } } } }
+  ]);
+  const income = new Map(totals.map(row => [String(row._id), row.net]));
+  const data = members.map(m => {
+    const netAmountPaise = income.get(String(m._id)) || 0;
+    const kyc = m.bankDetails?.kycStatus || "not_submitted";
+    return { _id: m._id, memberId: m.memberId, name: m.name, kyc, netAmountPaise,
+      status: payoutStatus(true, kyc, netAmountPaise) };
+  });
+  res.json({ success: true, page, total, totalPages: Math.ceil(total / limit), data });
 };
