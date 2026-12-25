@@ -8,7 +8,7 @@ const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, trim: true, lowercase: true, unique: true },
   phone: String,
-  password: { type: String, required: true, select: false, minlength: 12,
+  password: { type: String, required: true, select: false, minlength: 6,
     validate: value => Buffer.byteLength(value) <= 72 },
   role: { type: String, enum: ["admin"], required: true, immutable: true },
   referralCode: { type: String, required: true, unique: true },

@@ -14,6 +14,16 @@ router.use(
 // MEMBER / USER DASHBOARD
 // ========================================
 
+const wallet = require("../controllers/walletController");
+const memberOnly = auth.requireRole("member");
+const adminOnly = auth.requireRole("admin");
+router.get("/me/wallet", memberOnly, wallet.read);
+router.post("/me/withdrawals", memberOnly, wallet.request);
+router.get("/admin/withdrawals", adminOnly, wallet.list);
+router.get("/admin/withdrawals/:id/bank", adminOnly, wallet.bank);
+router.post("/admin/withdrawals/:id", adminOnly, wallet.review);
+router.put("/admin/rates", adminOnly, require("../services/rates").saveRates);
+
 router.use("/me", require("../services/membership").requirePurchase);
 
 router.get("/me/tree", controller.getTree);

@@ -22,7 +22,7 @@ async function requirePurchase(req, res, next) {
 function payoutStatus(active, kyc, net) {
   if (!active) return "Course purchase required";
   if (kyc !== "approved") return "KYC approval required";
-  return net > 0 ? "Eligible for review" : "No net income";
+  return net > 0 ? "Eligible for review" : "No available balance";
 }
 
 module.exports = { activePurchase, hasPurchase, requirePurchase, payoutStatus };

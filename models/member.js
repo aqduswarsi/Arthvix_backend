@@ -4,6 +4,8 @@ const bcrypt = require("bcryptjs");
 
 const memberSchema = new mongoose.Schema(
   {
+    walletRevision: { type: Number, select: false },
+    withdrawalVersion: { type: Number, select: false },
     memberId: { type: String, required: true, unique: true },
 
     name: { type: String, required: true, trim: true },

@@ -1,4 +1,6 @@
-const { LEVEL_RATES, MAX_LEVEL } = require("../services/levelPlan");
+const { currentRates } = require("../services/rates");
+const { balances } = require("../services/wallet");
+const { MAX_LEVEL } = require("../services/levelPlan");
 const Member = require("../models/member");
 const Purchase = require("../models/coursePurchase");
 const { activePurchase, payoutStatus, levelProgress } = require("../services/membership");
@@ -39,7 +41,7 @@ const accountQuery = (root) =>
 const rupees = (paise) =>
   Math.round(Number(paise || 0)) / 100;
 
-function calculateIncome(transactions) {
+function calculateIncome(transactions, { rates, version }) {
   const byGeneration = new Map(
     Array.from({ length: MAX_LEVEL }, (_, index) => [
       index + 1,
@@ -70,7 +72,7 @@ function calculateIncome(transactions) {
     return {
       generation: line.generation,
       level: line.generation,
-      percentage: LEVEL_RATES[line.generation - 1],
+      percentage: rates[line.generation - 1],
       creditedAmountPaise: line.creditedAmount,
       reversedAmountPaise: line.reversedAmount,
       netAmountPaise: line.netAmount,
@@ -86,6 +88,7 @@ function calculateIncome(transactions) {
   );
 
   return {
+    rateVersion: version,
     currency: "INR",
     generations,
     totalGenerationIncomePaise: totalPaise,
@@ -269,14 +272,15 @@ exports.getIncome = async (req, res) => {
       .find(accountQuery(root))
       .lean();
 
-    const income = calculateIncome(transactions);
+    const income = calculateIncome(transactions, await currentRates());
     const progress = await levelProgress([root]);
+    const wallet = req.user.role === "member" ? (await balances([req.user._id])).get(String(req.user._id)) : null;
     return res.status(200).json({
       levelPlan: progress(root),
       success: true,
       ...income,
       payoutStatus: req.user.role === "admin" ? undefined :
-        payoutStatus(true, root.account.bankDetails?.kycStatus, income.totalGenerationIncomePaise)
+        payoutStatus(true, root.account.bankDetails?.kycStatus, wallet?.availablePaise ?? income.totalGenerationIncomePaise)
     });
   } catch (error) {
     return res.status(500).json({
@@ -376,7 +380,7 @@ exports.getAdminOverview = async (req, res) => {
       ]);
 
     const result = buildGlobalForest(accounts);
-    const income = calculateIncome(transactions);
+    const income = calculateIncome(transactions, await currentRates());
 
     return res.status(200).json({
       success: true,
@@ -523,7 +527,7 @@ exports.getAdminIncome = async (req, res) => {
     return res.status(200).json({
       success: true,
       totalTransactions: transactions.length,
-      ...calculateIncome(transactions)
+      ...calculateIncome(transactions, await currentRates())
     });
   } catch (error) {
     return res.status(500).json({
@@ -625,18 +629,12 @@ exports.getPayoutEligibility = async (req, res) => {
       .skip((page - 1) * limit).limit(limit).lean(),
     Member.countDocuments(filter)
   ]);
-  const totals = await CommissionTransaction.aggregate([
-    { $match: { receiverRole: "member", receiverMemberId: { $in: members.map(m => m._id) } } },
-    { $group: { _id: "$receiverMemberId", net: { $sum: { $cond: [
-      { $eq: ["$transactionType", "refund_reversal"] }, { $multiply: [-1, "$commissionAmount"] }, "$commissionAmount"
-    ] } } } }
-  ]);
-  const income = new Map(totals.map(row => [String(row._id), row.net]));
+  const wallets = await balances(members.map(m => m._id));
   const data = members.map(m => {
-    const netAmountPaise = income.get(String(m._id)) || 0;
+    const wallet = wallets.get(String(m._id));
     const kyc = m.bankDetails?.kycStatus || "not_submitted";
-    return { _id: m._id, memberId: m.memberId, name: m.name, kyc, netAmountPaise,
-      status: payoutStatus(true, kyc, netAmountPaise) };
+    return { _id: m._id, memberId: m.memberId, name: m.name, kyc, ...wallet,
+      status: payoutStatus(true, kyc, wallet.availablePaise) };
   });
   res.json({ success: true, page, total, totalPages: Math.ceil(total / limit), data });
 };

@@ -21,14 +21,11 @@ exports.changePassword = async (req, res) => {
         .status(400)
         .json({ message: "New password and confirm password are required" });
     }
-    if (process.env.ADMIN_STORAGE === "admins" &&
-        (typeof newPassword !== "string" || newPassword.length < 12 || Buffer.byteLength(newPassword) > 72)) {
-      return res.status(400).json({ message: "Use at least 12 characters and at most 72 bytes." });
+    if (typeof newPassword !== "string" || newPassword.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters." });
     }
-    if (newPassword.length < 6) {
-      return res
-        .status(400)
-        .json({ message: "Password must be at least 6 characters" });
+    if (Buffer.byteLength(newPassword) > 72) {
+      return res.status(400).json({ message: "Password must be at most 72 bytes." });
     }
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ message: "Passwords do not match" });

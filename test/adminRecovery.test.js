@@ -55,7 +55,9 @@ test("admin-only recovery preserves referral IDs and blocks old sessions", {
     course:new mongoose.Types.ObjectId(), amount:10000, razorpayOrderId:"local" });
   await confirmPaidPurchase(purchase._id, { id:"local-payment" });
   assert.equal(await Ledger.countDocuments({ receiverUserId:id, receiverRole:"admin", generation:1 }), 1);
-  const newPassword = "another-local-password";
+  const short = await call("/admin/change-password", { newPassword: "abcde", confirmPassword: "abcde" }, token, 400, "PUT");
+  assert.equal(short.message, "Password must be at least 6 characters.");
+  const newPassword = "abC@89";
   await call("/admin/change-password", { newPassword, confirmPassword:newPassword }, token, 200, "PUT");
   await call("/auth/me", undefined, token, 401);
   await call("/admin/login", { ...login, password:newPassword }, null, 200);
