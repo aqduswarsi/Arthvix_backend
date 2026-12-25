@@ -39,11 +39,30 @@ add levels. A full refund of a direct buyer’s last paid course can reduce futu
 eligibility. Previously credited purchases retain their original commission entries
 and only refunds of those purchases reverse them. No commissions are backfilled
 when another level opens. Admin
-sponsors retain their existing treatment. Payout review uses active course access,
-approved KYC and positive net commissions. It records no withdrawals or transfers.
+sponsors retain their existing treatment. Withdrawals require active membership, paid course access, approved bank KYC
+and available funds. Admins can change the six rates under Level Income. New
+confirmations use the latest revision. Reversals use the actual original credit.
+
+## Wallet rollout and manual settlement
+
+Use a transaction-capable MongoDB replica set or sharded cluster and the existing
+BANK_ENCRYPTION_KEY. Verify the unique sparse reference index on withdrawals
+before accepting payments. Reconcile any transfers made outside this system
+before enabling access. Existing net commissions count as opening earnings and
+the system has no knowledge of unrecorded prior transfers. Deploy the API before
+the dashboard and mobile app.
+
+Requests reserve funds immediately. The dashboard tracks the 24-hour target
+from submission. Approval commits the amount for manual transfer to the verified
+account captured at submission. The approving administrator must check bank
+records before sending money, then enter the bank reference and mark paid.
+For uncertain bank outcomes keep the request approved until reconciled. Reject
+only if no money was sent. The system never initiates a bank transfer or
+automatically releases overdue requests. Refunds after approval can create a
+shortfall that future earnings must cover before new funds are available.
 
 ## Local verification
 
-Run `MONGOD_BIN=/path/to/mongod node --test test/membership.test.js` with a local
+Run `MONGOD_BIN=/path/to/mongod node --test test/*.test.js` with a local
 MongoDB executable. The test creates its own loopback replica set and uses synthetic
 payment confirmations. It does not use MONGO_URI or call Razorpay.

@@ -103,7 +103,8 @@ async function creditPurchaseCommissions(purchase, session) {
 
   const chain = await resolveSponsorChain(member, Buyer.modelName, session);
   const progress = await levelProgress(chain, { session, at: purchase.paidAt });
-  const calculations = calculateLevelCommissions(Number(purchase.amount), chain);
+  const { rates } = await require("./rates").currentRates(session);
+  const calculations = calculateLevelCommissions(Number(purchase.amount), chain, rates);
   let credited = 0;
   const generations = [];
 
@@ -199,6 +200,10 @@ async function reversePurchaseCommissions(purchase, refund, session) {
     const alreadyReversed = previousReversals[0]?.total || 0;
     const reversalAmount = Math.max(0, targetReversal - alreadyReversed);
     if (!reversalAmount) continue;
+    // Serialize debits with withdrawals on the same member document.
+    if (session && credit.receiverMemberId) {
+      await Member.updateOne({ _id: credit.receiverMemberId }, { $inc: { walletRevision: 1 } }, { session });
+    }
 
     const entry = {
       idempotencyKey: `refund:${refund.razorpayRefundId}:purchase:${purchase._id}:generation:${credit.generation}`,
